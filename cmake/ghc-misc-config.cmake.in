@@ -1,0 +1,8 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(fmt)
+
+include("${CMAKE_CURRENT_LIST_DIR}/ghc-misc-targets.cmake")
+
+check_required_components(ghc-misc)
