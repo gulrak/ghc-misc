@@ -29,6 +29,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <limits>
+#include <string>
 #include <utility>
 
 namespace ghc {
@@ -43,7 +45,7 @@ public:
         _fill = _index = 0;
         _sum = 0;
         _min = std::numeric_limits<ValueType>::max();
-        _max = std::numeric_limits<ValueType>::min();
+        _max = std::numeric_limits<ValueType>::lowest();
     }
     void add(ValueType nextVal)
     {
@@ -69,8 +71,8 @@ private:
     size_t _index{0};
     ValueType _history[N]{};
     SumType _sum{0};
-    ValueType _min{0};
-    ValueType _max{0};
+    ValueType _min{std::numeric_limits<ValueType>::max()};
+    ValueType _max{std::numeric_limits<ValueType>::lowest()};
 };
 }  // namespace detail
 
@@ -150,13 +152,23 @@ public:
         return prefix.c_str();
     }
 
+    /// Returns the overall average stats as a string, or empty if not enough data.
+    std::string getTotalStatsString() const
+    {
+        if (_totalFrames <= WARMUP_FRAMES)
+            return {};
+        auto totalTime = std::chrono::duration_cast<std::chrono::microseconds>(_lastStatsTime - _startTime).count();
+        if (totalTime == 0)
+            return {};
+        auto totalFps  = static_cast<double>(_totalFrames - WARMUP_FRAMES) / totalTime * 1000000.0;
+        auto totalMips = static_cast<double>(_lastStatsCycles - _startCycles) / totalTime;
+        std::snprintf(_buffer.data(), _buffer.size() - 1, "Overall averages: %.2ffps, %.2fMips", totalFps, totalMips);
+        return std::string(_buffer.data());
+    }
+
     void dumpTotalStats() const
     {
-        auto totalTime = std::chrono::duration_cast<std::chrono::microseconds>(_lastStatsTime - _startTime).count();
-        auto totalMips = static_cast<double>(_lastStatsCycles - _startCycles) / totalTime;
-        auto totalFps = static_cast<double>(_totalFrames - WARMUP_FRAMES) / totalTime * 1000000.0;
-        std::snprintf(_buffer.data(), _buffer.size() - 1, "Overall averages: %.2fps, %.2fMips", totalFps, totalMips);
-        printf("%s\n", _buffer.data());
+        printf("%s\n", getTotalStatsString().c_str());
     }
 
 private:

@@ -132,6 +132,7 @@ inline int length(std::string_view text)
 
 inline std::wstring toWString(const std::string& utf8String)
 {
+    static_assert(sizeof(wchar_t) == 2 || sizeof(wchar_t) == 4, "Unsupported wchar_t size");
     std::wstring result;
     result.reserve(utf8String.length());
     auto iter = utf8String.cbegin();
@@ -139,24 +140,31 @@ inline std::wstring toWString(const std::string& utf8String)
     std::uint32_t codepoint = 0;
     while (iter < utf8String.cend()) {
         if ((utf8_state = detail::consumeUtf8Fragment(utf8_state, static_cast<uint8_t>(*iter++), codepoint)) == detail::S_STRT) {
-            if (codepoint <= 0xffff) {
-                result += static_cast<typename std::wstring::value_type>(codepoint);
+            if constexpr (sizeof(wchar_t) == 2) {
+                // UTF-16: surrogate pair for codepoints outside the BMP
+                if (codepoint <= 0xffff) {
+                    result += static_cast<wchar_t>(codepoint);
+                }
+                else {
+                    uint32_t cp = codepoint - 0x10000;
+                    result += static_cast<wchar_t>((cp >> 10) + 0xd800);
+                    result += static_cast<wchar_t>((cp & 0x3ff) + 0xdc00);
+                }
             }
             else {
-                codepoint -= 0x10000;
-                result += static_cast<typename std::wstring::value_type>((codepoint >> 10) + 0xd800);
-                result += static_cast<typename std::wstring::value_type>((codepoint & 0x3ff) + 0xdc00);
+                // UTF-32: each wchar_t holds a full codepoint directly
+                result += static_cast<wchar_t>(codepoint);
             }
             codepoint = 0;
         }
         else if (utf8_state == detail::S_RJCT) {
-            result += static_cast<typename std::wstring::value_type>(0xfffd);
+            result += static_cast<wchar_t>(0xfffd);
             utf8_state = detail::S_STRT;
             codepoint = 0;
         }
     }
     if (utf8_state) {
-        result += static_cast<typename std::wstring::value_type>(0xfffd);
+        result += static_cast<wchar_t>(0xfffd);
     }
     return result;
 }
@@ -208,26 +216,39 @@ inline void appendUTF8(std::string& str, uint32_t unicode)
 
 inline std::string toUtf8(const std::wstring& unicodeString)
 {
+    static_assert(sizeof(wchar_t) == 2 || sizeof(wchar_t) == 4, "Unsupported wchar_t size");
     std::string result;
     for (auto iter = unicodeString.begin(); iter != unicodeString.end(); ++iter) {
-        char32_t c = *iter;
-        if (is_surrogate(c)) {
-            ++iter;
-            if (iter != unicodeString.end() && is_high_surrogate(c) && is_low_surrogate(*iter)) {
-                appendUTF8(result, (char32_t(c) << 10) + *iter - 0x35fdc00);
+        if constexpr (sizeof(wchar_t) == 2) {
+            // UTF-16: handle surrogate pairs
+            char32_t c = static_cast<uint16_t>(*iter);
+            if (is_surrogate(c)) {
+                ++iter;
+                if (iter != unicodeString.end() && is_high_surrogate(c) && is_low_surrogate(*iter)) {
+                    appendUTF8(result, (c << 10) + static_cast<uint16_t>(*iter) - 0x35fdc00u);
+                }
+                else {
+                    appendUTF8(result, 0xfffd);
+                    if (iter == unicodeString.end()) {
+                        break;
+                    }
+                }
             }
             else {
-                appendUTF8(result, 0xfffd);
-                if (iter == unicodeString.end()) {
-                    break;
-                }
+                appendUTF8(result, c);
             }
         }
         else {
-            appendUTF8(result, c);
+            // UTF-32: each wchar_t is already a full codepoint
+            appendUTF8(result, static_cast<uint32_t>(*iter));
         }
     }
     return result;
+}
+
+inline std::string toUtf8(const wchar_t* str)
+{
+    return toUtf8(std::wstring(str));
 }
 
 inline std::string heuristicUtf8(const std::string& str)
@@ -312,15 +333,14 @@ inline std::string truncateWithEllipsis(std::string_view text, std::size_t maxSi
     if (cpCount <= maxSize) {
         return std::string{text};
     }
-    std::size_t skipCount = cpCount - (maxSize - 1);
+    // Keep the first (maxSize - 1) codepoints, then append U+2026 HORIZONTAL ELLIPSIS '…'
     const char* iter = text.data();
     const char* end = text.data() + text.size();
-    for (std::size_t i = 0; i < skipCount && iter < end; ++i) {
+    for (std::size_t i = 0; i < maxSize - 1 && iter < end; ++i) {
         utf8::fetchCodepoint(iter, end);
     }
-    std::string result;
-    append(result, 0x2026);  // U+2026 HORIZONTAL ELLIPSIS '…'
-    result.append(iter, end);
+    std::string result(text.data(), iter);
+    append(result, 0x2026);
     return result;
 }
 

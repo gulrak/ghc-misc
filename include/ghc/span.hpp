@@ -38,6 +38,7 @@ using std::dynamic_extent;
 }
 #else
 #include <array>
+#include <cassert>
 #include <cstddef>
 #include <limits>
 #include <type_traits>
@@ -102,32 +103,32 @@ public:
     {
     }
     template <size_t N>
+        requires (Extent == N || Extent == dynamic_extent)
     constexpr span(typename type_identity<element_type>::type (&arr)[N]) noexcept
         : _data(arr)
         , _size(N)
     {
-        static_assert(Extent == N || Extent == dynamic_extent);
     }
     template <class T, size_t N>
+        requires (Extent == N || Extent == dynamic_extent)
     constexpr span(std::array<T, N>& arr) noexcept
         : _data(arr.data())
         , _size(N)
     {
-        static_assert(Extent == N || Extent == dynamic_extent);
     }
     template <class T, size_t N>
+        requires (Extent == N || Extent == dynamic_extent)
     constexpr span(const std::array<T, N>& arr) noexcept
         : _data(arr.data())
         , _size(N)
     {
-        static_assert(Extent == N || Extent == dynamic_extent);
     }
     template <class R>
+        requires (Extent == dynamic_extent)
     constexpr span(R&& r)
         : _data(r.data())
         , _size(r.size())
     {
-        static_assert(Extent == dynamic_extent);
     }
     constexpr span(const span& other) noexcept = default;
     // template<class OtherElementType, size_t OtherExtent>
@@ -136,21 +137,21 @@ public:
     constexpr span& operator=(const span& other) noexcept = default;
     // 22.7.3.4, subviews
     template <size_t Count>
+        requires (Extent != dynamic_extent && Count <= Extent)
     constexpr span<element_type, Count> first() const
     {
-        static_assert(Extent != dynamic_extent && Count <= Extent);
         return {_data, _data + Count};
     }
     template <size_t Count>
+        requires (Extent != dynamic_extent && Count <= Extent)
     constexpr span<element_type, Count> last() const
     {
-        static_assert(Extent != dynamic_extent && Count <= Extent);
         return {_data + _size - Count, _data + _size};
     }
     template <size_t Offset, size_t Count = dynamic_extent>
+        requires (Extent == dynamic_extent || (Offset <= Extent && (Count == dynamic_extent || Count <= Extent - Offset)))
     constexpr span<element_type, Count != dynamic_extent ? Count : (Extent != dynamic_extent ? Extent - Offset : dynamic_extent)> subspan() const
     {
-        static_assert(true);
         return {_data + Offset, Count == dynamic_extent ? Extent - Offset : Count};
     }
     constexpr span<element_type, dynamic_extent> first(size_type count) const { return {_data, _data + count}; }
@@ -169,17 +170,17 @@ public:
     // 22.7.3.6, element access
     constexpr reference operator[](size_type idx) const
     {
-        static_assert(Extent == dynamic_extent || idx < extent);
+        assert(idx < size());
         return _data[idx];
     }
     constexpr reference front() const
+        requires (Extent == dynamic_extent || Extent > 0)
     {
-        static_assert(Extent == dynamic_extent || Extent > 0);
         return *_data;
     }
     constexpr reference back() const
+        requires (Extent == dynamic_extent || Extent > 0)
     {
-        static_assert(Extent == dynamic_extent || Extent > 0);
         return *(_data + _size - 1);
     }
     constexpr pointer data() const noexcept { return _data; }

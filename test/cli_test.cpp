@@ -74,6 +74,9 @@ TEST_CASE("basic function", "[cli]")
         REQUIRE(oss.str() == R"(USAGE: bin/clitest [options] ...
 OPTIONS:
 
+  -c <arg>
+    Some int argument, default -1
+
 ...
     Some positional arguments
 

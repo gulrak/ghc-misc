@@ -25,7 +25,6 @@
 //---------------------------------------------------------------------------------------
 #pragma once
 
-#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -39,6 +38,7 @@
 #include <iostream>
 
 #include <fmt/format.h>
+#include <ghc/bit.hpp>
 #include <ghc/hexdump.hpp>
 #include <ghc/lzw.hpp>
 
@@ -220,9 +220,9 @@ public:
     void setPalette(std::span<uint32_t> palette) { _palette = std::vector<uint32_t>(palette.begin(), palette.end()); }
     bool addFrame(ByteView data, uint16_t delayTime_ms = 16);
     size_t numFrames() const { return _frames.size(); }
-    const Frame& getFrame(size_t index) { return _frames[index]; }
+    const Frame& getFrame(size_t index) const { return _frames[index]; }
     bool writeToFile(std::string filename);
-    const std::vector<uint8_t> compressed() const { return _compressedBytes; }
+    const std::vector<uint8_t>& compressed() const { return _compressedBytes; }
 
     static GifImage fromFile(std::string filename);
 
@@ -312,6 +312,7 @@ inline GifImage::GifImage(GifImage::ByteView data)
 inline GifImage::GifImage(uint16_t width, uint16_t height)
 : _width(width)
 , _height(height)
+, _colorResolution(8)
 {
 }
 
@@ -334,6 +335,8 @@ inline bool GifImage::decodeFile(std::string filename)
 
 inline bool GifImage::decode(GifImage::ByteView gifData)
 {
+    if (gifData.size() < 6)
+        return false;
     const auto* data = gifData.data();
     const uint8_t* end = data + gifData.size();
     bool success = false;
@@ -411,9 +414,9 @@ inline bool GifImage::decode(GifImage::ByteView gifData)
                 frame._isInterlaced = (p & 0x40) != 0;
                 frame._isSorted = (p & 0x20) != 0;
                 if (p & 0x80) {
-                    size_t sizeLCT = 1 << ((*data & 7) + 1);
+                    size_t sizeLCT = 1 << ((p & 7) + 1);
                     for (size_t i = 0; i < sizeLCT; ++i, data += 3) {
-                        frame._palette.push_back((data[0] << 24) | (data[1] << 16) | (data[2] << 8) | 255);
+                        frame._palette.push_back((uint32_t(data[0]) << 16) | (uint32_t(data[1]) << 8) | data[2]);
                     }
                 }
 #ifdef GIF_DEBUG_OUTPUT
@@ -489,21 +492,28 @@ inline bool GifImage::decode(GifImage::ByteView gifData)
 
 inline bool GifImage::encode(GifImage::ByteArray& out)
 {
+    // Number of index bits for a palette of n entries (minimum 1, exact for power-of-2 sizes).
+    auto palBits = [](size_t n) -> int {
+        return n <= 2 ? 1 : static_cast<int>(ghc::bit_width(static_cast<unsigned>(n - 1)));
+    };
+
     appendTo(out, _is89a ? "GIF89a" : "GIF87a");
     // Logical Screen Descriptor
     appendU16(out, _width);
     appendU16(out, _height);
-    int colBitsG = _palette.size() ? std::ceil(std::log(_palette.size()) / std::log(2)) : 1;
+    int colBitsG = _palette.empty() ? 1 : palBits(_palette.size());
     appendU8(out, (_palette.size() ? 0x80 : 0) | ((_colorResolution - 1) << 4) | (colBitsG - 1) | (_isSorted ? 8 : 0));
     appendU8(out, _backgroundIndex);
     appendU8(out, _aspectRatio);
-    // Global Color Table
-    for(int i = 0; i < (1u<<colBitsG); ++i) {
-        if(i < _palette.size()) {
-            appendU8(out, {static_cast<uint8_t>((_palette[i] >> 16) & 0xff), static_cast<uint8_t>((_palette[i] >> 8u) & 0xffu), static_cast<uint8_t>(_palette[i] & 0xffu)});
-        }
-        else {
-            appendU8(out, {0,0,0});
+    // Global Color Table (only written when a palette is set)
+    if (!_palette.empty()) {
+        for(int i = 0; i < (1u<<colBitsG); ++i) {
+            if(i < _palette.size()) {
+                appendU8(out, {static_cast<uint8_t>((_palette[i] >> 16) & 0xff), static_cast<uint8_t>((_palette[i] >> 8u) & 0xffu), static_cast<uint8_t>(_palette[i] & 0xffu)});
+            }
+            else {
+                appendU8(out, {0,0,0});
+            }
         }
     }
     if(!_appExtension.empty()) {
@@ -531,7 +541,7 @@ inline bool GifImage::encode(GifImage::ByteArray& out)
             appendU8(out, (frame._isInterlaced ? 0x40 : 0) | (frame._isSorted ? 0x20 : 0));
         }
         else {
-            colBitsL = std::ceil(std::log(frame._palette.size()) / std::log(2));
+            colBitsL = palBits(frame._palette.size());
             appendU8(out, (frame._palette.size() ? 0x80 : 0) | (colBitsL - 1) | (frame._isInterlaced ? 0x40 : 0) | (frame._isSorted ? 0x20 : 0));
             // Local Color Table
             for (int i = 0; i < (1u << colBitsL); ++i) {
@@ -552,6 +562,26 @@ inline bool GifImage::encode(GifImage::ByteArray& out)
     }
     // Trailer
     appendU8(out, 0x3B);
+    return true;
+}
+
+inline bool GifImage::addFrame(ByteView data, uint16_t delayTime_ms)
+{
+    if (data.size() != size_t(_width) * _height)
+        return false;
+    Frame frame;
+    frame._left = 0;
+    frame._top = 0;
+    frame._width = _width;
+    frame._height = _height;
+    frame._pixels.assign(data.begin(), data.end());
+    if (delayTime_ms > 0) {
+        Frame::ControlExtension ce{};
+        ce._delayTime = static_cast<uint16_t>((delayTime_ms + 5) / 10);  // ms → centiseconds
+        frame._controlExtension = ce;
+        _is89a = true;
+    }
+    _frames.push_back(std::move(frame));
     return true;
 }
 

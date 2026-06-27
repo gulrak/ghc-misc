@@ -27,8 +27,8 @@
 
 #include <cassert>
 #include <cstdint>
-#include <ostream>
 #include <optional>
+#include <stdexcept>
 #include <vector>
 #include <span>
 
@@ -79,10 +79,10 @@ struct LzwDict
     }
     void pushNode(Node node)
     {
-        if (_table.size() <= MAX_ENTRIES)
+        if (_table.size() < MAX_ENTRIES)
             _table.push_back(node);
         else
-            std::cout << "Oops!" << std::endl;
+            throw std::runtime_error("LZW: dictionary overflow (table exceeded 4096 entries)");
     }
     Code clearCode() const { return 1 << _minSize; }
     Code endCode() const { return clearCode() + 1; }
@@ -200,14 +200,13 @@ public:
     std::optional<Code> read(size_t numBits)
     {
         assert(numBits <= 16);
-        Code result{};
-        if(_from == _to)
-            return {};
         while (_from != _to && _size < numBits) {
             _value |= static_cast<uint32_t>(*_from++) << _size;
             _size += 8;
         }
-        result = _value & ((1 << numBits) - 1);
+        if (_size < numBits)
+            return {};
+        Code result = _value & ((1 << numBits) - 1);
         _value >>= numBits;
         _size -= numBits;
         return result;
@@ -250,9 +249,8 @@ public:
     void encode(ByteView bytes)
     {
         for (auto c : bytes) {
-            if(c > (1u<<_minCodeSize)) {
-                std::cerr << "ERROR: Data contains values larger than minCodeSize allows!" << std::endl;
-                return;
+            if(c >= (1u<<_minCodeSize)) {
+                throw std::runtime_error("LZW: symbol value exceeds minCodeSize alphabet");
             }
             auto prev = _i;
             _i = _dict.searchAndInsert(prev, c);
@@ -336,7 +334,6 @@ public:
     }
 
 private:
-    ByteView _data;
     detail::LzwDict _dict;
     size_t _minCodeSize;
     size_t _codeSize;

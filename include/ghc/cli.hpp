@@ -108,6 +108,9 @@ public:
     Info& option(const std::vector<std::string>& names, T& destVal, std::string description = {}, std::function<void(std::string)> trigger = {})
     {
         static_assert(Contains<T*, ValuePtr>::value, "CLI: supported option types are only bool, int, std::int64_t, std::string or std::vector<std::string>");
+        if (std::ranges::find(categories, currentCategory) == categories.end()) {
+            categories.push_back(currentCategory);
+        }
         auto iter = handler.insert({names,
                                     {&destVal,
                                      [](const std::string& name, const std::string& arg, const Info& valInfo) {
@@ -158,6 +161,10 @@ public:
     {
         auto iter = ++argList.begin();
         while(iter != argList.end()) {
+            if(*iter == "-?" || *iter == "-h" || *iter == "--help") {
+                usage();
+                return true;
+            }
             if(!handleOption(iter)) {
                 if(positionalArgs && iter->at(0) != '-') {
                     positionalArgs->push_back(*iter++);
@@ -178,7 +185,7 @@ public:
         out << "OPTIONS:\n" << std::endl;
         //std::sort(categories.begin(), categories.end());
         for(const auto& category : categories) {
-            if(categories.size() > 1) out << category << ":" << std::endl;
+            if(categories.size() > 1 && !category.empty()) out << category << ":" << std::endl;
             for(const auto& [names, info] : handler) {
                 if(info.category == category) {
                     std::string delimiter = "  ";
@@ -214,10 +221,6 @@ private:
     bool handleOption(std::vector<std::string>::iterator& iter)
     {
         static const std::map<std::string,bool> boolKeys = {{"true", true}, {"false", false}, {"yes", true}, {"no", false}, {"on", true}, {"off", false}};
-        if(*iter == "-?" || *iter == "-h" || *iter == "--help") {
-            usage();
-            exit(1);
-        }
         conditionFailed = false;
         auto isNegatedBool = iter->starts_with("--no-");
         for(const auto& [names, info] : handler) {

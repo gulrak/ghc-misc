@@ -4,6 +4,7 @@ project(ghc-misc VERSION 0.1.0 LANGUAGES CXX)
 option(GHC_MISC_BUILD_TESTS    "Build tests"    ${PROJECT_IS_TOP_LEVEL})
 option(GHC_MISC_BUILD_EXAMPLES "Build examples" ${PROJECT_IS_TOP_LEVEL})
 option(GHC_MISC_INSTALL        "Generate install targets" ${PROJECT_IS_TOP_LEVEL})
+option(GHC_MISC_OCTO_TESTS     "Download c-octo GIF cartridges and run regression tests against them" OFF)
 
 find_package(fmt QUIET)
 if(NOT fmt_FOUND)

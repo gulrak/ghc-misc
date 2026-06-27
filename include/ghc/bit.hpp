@@ -120,6 +120,7 @@ constexpr typename std::enable_if_t<std::is_integral_v<T>, T> native_to_le(T n) 
 {
     return byteswap(n);
 }
+template <class T>
 constexpr typename std::enable_if_t<std::is_integral_v<T>, T> le_to_native(T n) noexcept
 {
     return byteswap(n);
@@ -154,15 +155,15 @@ template <class T>
 constexpr typename std::enable_if_t<std::is_unsigned_v<T>,T> bit_ceil(T x) noexcept
 {
     if (x <= 1u)
-        return 1u;
-    return T(1u << bit_width(x));
+        return T{1};
+    return T{1} << bit_width(T(x - 1));
 }
 template <class T>
 constexpr typename std::enable_if_t<std::is_unsigned_v<T>,T> bit_floor(T x) noexcept
 {
     if (x == 0)
         return x;
-    return T(1u << (bit_width(x) - 1));
+    return T{1} << (bit_width(x) - 1);
 }
 
 // 26.5.5, rotating
