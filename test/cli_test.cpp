@@ -82,3 +82,38 @@ OPTIONS:
 
 )");
 }
+
+TEST_CASE("bool options follow their --no- form", "[cli]")
+{
+    bool plain = false, negated = true, noForm = true, isExplicit = true, enabled = false;
+    auto cli = makeCLI({"bin/clitest", "--plain", "--no-negated", "--no-form", "--explicit", "false", "--no-enable"});
+    cli.option({"--plain"}, plain);
+    cli.option({"--negated"}, negated);
+    cli.option({"--no-form"}, noForm);
+    cli.option({"--explicit"}, isExplicit);
+    cli.optionEnable({"--no-enable"}, enabled);
+    cli.parse();
+    CHECK(plain);
+    CHECK_FALSE(negated);
+    CHECK_FALSE(noForm);
+    CHECK_FALSE(isExplicit);
+    CHECK(enabled);
+}
+
+TEST_CASE("combo options match fuzzy but not by length", "[cli]")
+{
+    auto select = [](const char* arg) {
+        ghc::CLI::Combo combo{0, {"abc", "xyz", "mega-chip", "megachip2"}};
+        auto cli = makeCLI({"bin/clitest", "--mode", arg});
+        cli.option({"--mode"}, combo);
+        cli.parse();
+        return combo.index;
+    };
+    CHECK(select("abc") == 0);
+    CHECK(select("xyz") == 1);
+    CHECK(select("MEGACHIP") == 2);
+    CHECK(select("mega_chip") == 2);
+    CHECK(select("MegaChip-2") == 3);
+    CHECK_THROWS(select("foo"));
+    CHECK_THROWS(select("ab"));
+}

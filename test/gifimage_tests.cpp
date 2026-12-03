@@ -174,3 +174,57 @@ TEST_CASE("GIF invalid data is rejected", "[gif]")
     ghc::GifImage from_empty(ghc::GifImage::ByteView{empty});
     CHECK_FALSE(from_empty.isValid());
 }
+
+TEST_CASE("GIF round-trip with two colors", "[gif]")
+{
+    GifEncoder gif(2, 2);
+    gif.setPalette(std::vector<ghc::GifImage::Color>{{0, 0, 0}, {255, 255, 255}});
+    const std::vector<uint8_t> pixels = {0, 1, 1, 0};
+    REQUIRE(gif.addFrame(pixels, 0));
+    auto bytes = gif.encodeToBytes();
+    // header, screen descriptor, color table, image descriptor
+    CHECK(bytes[13 + 2 * 3 + 10] == 2);
+    GifDecoded decoded(ghc::GifImage::ByteView{bytes});
+    REQUIRE(decoded.numFrames() == 1);
+    CHECK(decoded.getFrame(0)._pixels == pixels);
+}
+
+TEST_CASE("GIF round-trip with pixels outside of the color table", "[gif]")
+{
+    GifEncoder gif(2, 2);
+    gif.setPalette(std::vector<ghc::GifImage::Color>{{0, 0, 0}, {1, 1, 1}, {2, 2, 2}, {3, 3, 3}});
+    const std::vector<uint8_t> pixels = {0, 4, 1, 4};
+    REQUIRE(gif.addFrame(pixels, 0));
+    auto bytes = gif.encodeToBytes();
+    GifDecoded decoded(ghc::GifImage::ByteView{bytes});
+    REQUIRE(decoded.numFrames() == 1);
+    CHECK(decoded.getFrame(0)._pixels == pixels);
+}
+
+TEST_CASE("GIF color resolution survives a rewrite", "[gif]")
+{
+    GifEncoder gif(1, 1);
+    gif.setPalette(std::vector<ghc::GifImage::Color>{{0, 0, 0}, {1, 1, 1}, {2, 2, 2}, {3, 3, 3}});
+    REQUIRE(gif.addFrame(std::vector<uint8_t>{1}, 0));
+    auto bytes = gif.encodeToBytes();
+    CHECK(bytes[10] == 0xF1);  // color table, 8 bits per primary color, 4 entries
+    for (int bits = 0; bits < 8; ++bits) {
+        bytes[10] = static_cast<uint8_t>(0x81 | (bits << 4));
+        GifEncoder decoded(ghc::GifImage::ByteView{bytes});
+        REQUIRE(decoded.isValid());
+        CHECK(decoded.encodeToBytes() == bytes);
+    }
+}
+
+TEST_CASE("GIF with an invalid code size is rejected", "[gif]")
+{
+    GifEncoder gif(1, 1);
+    gif.setPalette(std::vector<ghc::GifImage::Color>{{0, 0, 0}, {1, 1, 1}, {2, 2, 2}, {3, 3, 3}});
+    REQUIRE(gif.addFrame(std::vector<uint8_t>{1}, 0));
+    auto bytes = gif.encodeToBytes();
+    for (int minCode : {0, 12, 255}) {
+        bytes[13 + 4 * 3 + 10] = static_cast<uint8_t>(minCode);
+        ghc::GifImage decoded{ghc::GifImage::ByteView{bytes}};
+        CHECK_FALSE(decoded.isValid());
+    }
+}

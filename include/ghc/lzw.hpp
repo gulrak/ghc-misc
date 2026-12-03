@@ -242,6 +242,9 @@ public:
     {
         if (_i) {
             write(*_i, _codeSize);
+            if (_dict.nextCode() == (1u << _codeSize) && _codeSize < 12) {
+                ++_codeSize;
+            }
         }
         write(_dict.endCode(), _codeSize);
         flush();
@@ -265,10 +268,9 @@ public:
                 ++_codeSize;
             }
             if (nextCode >= detail::LzwDict::MAX_ENTRIES) {
+                write(_dict.clearCode(), _codeSize);
                 _dict.reset();
                 _codeSize = _minCodeSize + 1;
-                write(_dict.clearCode(), _codeSize);
-                flush();
             }
         }
     }

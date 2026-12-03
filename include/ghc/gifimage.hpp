@@ -25,6 +25,7 @@
 //---------------------------------------------------------------------------------------
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -279,7 +280,7 @@ protected:
     uint16_t _height{};
     bool _is89a{};
     bool _isSorted{false};
-    uint8_t _colorResolution{};
+    uint8_t _colorResolution{8};
     uint8_t _backgroundIndex{};
     uint8_t _aspectRatio{};
     std::string _comment;
@@ -312,7 +313,6 @@ inline GifImage::GifImage(GifImage::ByteView data)
 inline GifImage::GifImage(uint16_t width, uint16_t height)
 : _width(width)
 , _height(height)
-, _colorResolution(8)
 {
 }
 
@@ -352,7 +352,7 @@ inline bool GifImage::decode(GifImage::ByteView gifData)
     bool hasGCT = *data >> 7;
     _isSorted = (*data >> 3) & 1;
     size_t sizeCT = 1 << ((*data & 7) + 1);
-    _colorResolution = 1 << (((*data++ >> 4) & 7) + 1);
+    _colorResolution = ((*data++ >> 4) & 7) + 1;
     _backgroundIndex = *data++;
     _aspectRatio = *data++;
     if(hasGCT) {
@@ -425,6 +425,9 @@ inline bool GifImage::decode(GifImage::ByteView gifData)
                 std::cout << "Image Data:" << std::endl;
 #endif
                 auto minCode = *data++;
+                if(minCode < 1 || minCode > 11) {
+                    return false;  // a corrupted file
+                }
 #if 1
                 ByteView comp{};
                 SubblockReader sbr(ByteView{data, end});
@@ -554,7 +557,13 @@ inline bool GifImage::encode(GifImage::ByteArray& out)
             }
         }
         // Image Data
-        auto minCodeSize = (frame._palette.empty() ? colBitsG : colBitsL);
+        auto minCodeSize = std::max(2, frame._palette.empty() ? colBitsG : colBitsL);  // GIF doesn't allow less than 2
+        // pixels may be outside of the color table, e.g. when used as the transparent index
+        for(auto pixel : frame._pixels) {
+            while(pixel >= (1u << minCodeSize)) {
+                ++minCodeSize;
+            }
+        }
         appendU8(out, minCodeSize);
         SubblockInserter sbi(out); // Generates sequence of [<lengh> <data>]* 00
         ghc::compression::LzwEncoder lzw(sbi, minCodeSize);

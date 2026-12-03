@@ -965,3 +965,78 @@ TEST_CASE("large compressed round-trip", "[lzw]")
             CHECK(fnv32a(*decompressed) == 3987721630);
         }
     }
+
+TEST_CASE("round-trip at every code size", "[lzw]")
+{
+    for (int minCodeSize = 2; minCodeSize <= 8; ++minCodeSize) {
+        // the short sizes end on every position relative to a code width change, the long one needs clear codes
+        for (size_t size = 1; size <= 20000; size = size < 600 ? size + 1 : size * 5) {
+            std::vector<uint8_t> data;
+            uint32_t state = 12345;
+            for (size_t i = 0; i < size; ++i) {
+                state = state * 1103515245u + 12345u;
+                data.push_back((state >> 16) & ((1u << minCodeSize) - 1));
+            }
+            std::vector<uint8_t> packed;
+            {
+                auto output = std::back_inserter(packed);
+                ghc::compression::LzwEncoder lzw(output, minCodeSize);
+                lzw.encode(data);
+            }
+            auto input = packed.begin();
+            ghc::compression::LzwDecoder lzw(input, packed.end(), minCodeSize);
+            auto unpacked = lzw.decompress();
+            INFO("minCodeSize " << minCodeSize << ", size " << size);
+            REQUIRE(unpacked);
+            REQUIRE(*unpacked == data);
+        }
+    }
+}
+
+TEST_CASE("end code uses the width the decoder expects", "[lzw]")
+{
+    for (int minCodeSize = 2; minCodeSize <= 8; ++minCodeSize) {
+        for (size_t size = 1; size <= 600; ++size) {
+            std::vector<uint8_t> packed;
+            {
+                auto output = std::back_inserter(packed);
+                ghc::compression::LzwEncoder lzw(output, minCodeSize);
+                uint32_t state = 4711;
+                for (size_t i = 0; i < size; ++i) {
+                    state = state * 1103515245u + 12345u;
+                    const uint8_t pixel = (state >> 16) & ((1u << minCodeSize) - 1);
+                    lzw.encode(std::span(&pixel, 1));
+                }
+            }
+            // independent GIF LZW reader, only tracking the code widths
+            size_t bitPos = 0;
+            unsigned width = minCodeSize + 1;
+            unsigned next = (1u << minCodeSize) + 2;
+            bool first = true, sawEnd = false;
+            while (bitPos + width <= packed.size() * 8) {
+                unsigned code = 0;
+                for (unsigned i = 0; i < width; ++i, ++bitPos) {
+                    code |= ((packed[bitPos / 8] >> (bitPos % 8)) & 1u) << i;
+                }
+                if (code == (1u << minCodeSize)) {
+                    width = minCodeSize + 1;
+                    next = (1u << minCodeSize) + 2;
+                    first = true;
+                }
+                else if (code == (1u << minCodeSize) + 1) {
+                    sawEnd = true;
+                    break;
+                }
+                else if (first) {
+                    first = false;
+                }
+                else if (next < 4096 && ++next == (1u << width) && width < 12) {
+                    ++width;
+                }
+            }
+            INFO("minCodeSize " << minCodeSize << ", size " << size);
+            REQUIRE(sawEnd);
+            REQUIRE(bitPos + 8 > packed.size() * 8);
+        }
+    }
+}
