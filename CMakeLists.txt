@@ -1,21 +1,23 @@
 cmake_minimum_required(VERSION 3.20)
-project(ghc-misc VERSION 0.1.0 LANGUAGES CXX)
+project(ghc-misc VERSION 0.2.0 LANGUAGES CXX)
 
 option(GHC_MISC_BUILD_TESTS    "Build tests"    ${PROJECT_IS_TOP_LEVEL})
 option(GHC_MISC_BUILD_EXAMPLES "Build examples" ${PROJECT_IS_TOP_LEVEL})
 option(GHC_MISC_INSTALL        "Generate install targets" ${PROJECT_IS_TOP_LEVEL})
 option(GHC_MISC_OCTO_TESTS     "Download c-octo GIF cartridges and run regression tests against them" OFF)
 
-find_package(fmt QUIET)
-if(NOT fmt_FOUND)
-    include(FetchContent)
-    FetchContent_Declare(
-        fmt
-        GIT_REPOSITORY "https://github.com/fmtlib/fmt.git"
-        GIT_TAG "11.1.4"
-        GIT_SHALLOW TRUE
-    )
-    FetchContent_MakeAvailable(fmt)
+# A parent project that already provides fmt::fmt (e.g. via FetchContent) keeps its fmt
+if(NOT TARGET fmt::fmt)
+    find_package(fmt QUIET)
+    if(NOT fmt_FOUND)
+        include(FetchContent)
+        FetchContent_Declare(
+            fmt
+            URL "https://github.com/fmtlib/fmt/releases/download/11.1.4/fmt-11.1.4.zip"
+            DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        )
+        FetchContent_MakeAvailable(fmt)
+    endif()
 endif()
 
 # Interface library: all headers (no compiled code)

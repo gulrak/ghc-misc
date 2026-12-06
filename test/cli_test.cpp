@@ -25,6 +25,7 @@
 
 #include <ghc/cli.hpp>
 
+#include <iostream>
 #include <vector>
 #include <string>
 
@@ -65,7 +66,7 @@ TEST_CASE("basic function", "[cli]")
         auto cli = makeCLI({"bin/clitest", "-c", "42", "positional"});
         cli.option({"-c"}, intArg, "Some int argument, default -1");
         cli.positional(positional, "Some positional arguments");
-        cli.parse();
+        CHECK_FALSE(cli.parse());
         REQUIRE(intArg == 42);
         REQUIRE(positional.size() == 1);
         REQUIRE(positional[0] == "positional");
@@ -92,7 +93,7 @@ TEST_CASE("bool options follow their --no- form", "[cli]")
     cli.option({"--no-form"}, noForm);
     cli.option({"--explicit"}, isExplicit);
     cli.optionEnable({"--no-enable"}, enabled);
-    cli.parse();
+    CHECK_FALSE(cli.parse());
     CHECK(plain);
     CHECK_FALSE(negated);
     CHECK_FALSE(noForm);
@@ -106,8 +107,7 @@ TEST_CASE("combo options match fuzzy but not by length", "[cli]")
         ghc::CLI::Combo combo{0, {"abc", "xyz", "mega-chip", "megachip2"}};
         auto cli = makeCLI({"bin/clitest", "--mode", arg});
         cli.option({"--mode"}, combo);
-        cli.parse();
-        return combo.index;
+        return cli.parse() ? -1 : combo.index;
     };
     CHECK(select("abc") == 0);
     CHECK(select("xyz") == 1);
@@ -116,4 +116,15 @@ TEST_CASE("combo options match fuzzy but not by length", "[cli]")
     CHECK(select("MegaChip-2") == 3);
     CHECK_THROWS(select("foo"));
     CHECK_THROWS(select("ab"));
+}
+
+TEST_CASE("parse reports a printed help", "[cli]")
+{
+    for (const char* help : {"-?", "-h", "--help"}) {
+        auto cli = makeCLI({"bin/clitest", help});
+        std::streambuf* old = std::cout.rdbuf(nullptr);
+        const bool stop = cli.parse();
+        std::cout.rdbuf(old);
+        CHECK(stop);
+    }
 }

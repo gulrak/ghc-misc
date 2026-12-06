@@ -158,7 +158,10 @@ public:
         positionalArgs = &dest;
         positionalHelp = std::move(description);
     }
-    bool parse()
+    /// Parse the arguments given to the constructor.
+    /// @return true if the help was printed (-?, -h or --help) and the caller should exit
+    /// @throw std::runtime_error on unknown or malformed arguments
+    [[nodiscard]] bool parse()
     {
         auto iter = ++argList.begin();
         while(iter != argList.end()) {

@@ -325,7 +325,16 @@ inline std::vector<std::string> wordWrap(const std::string_view text, const size
     return result;
 }
 
-inline std::string truncateWithEllipsis(std::string_view text, std::size_t maxSize) {
+/// Where truncateWithEllipsis() cuts the text and puts the ellipsis.
+enum class Ellipsis {
+    AT_START,  ///< keep the end of the text, e.g. for paths: "…/roms/game.ch8"
+    AT_END     ///< keep the start of the text: "A long tit…"
+};
+
+/// Shorten text to at most maxSize codepoints, the ellipsis U+2026 '…' counts as one of them.
+/// Text that already fits is returned unchanged.
+inline std::string truncateWithEllipsis(std::string_view text, std::size_t maxSize, Ellipsis where)
+{
     if (maxSize == 0) {
         return {};
     }
@@ -333,16 +342,25 @@ inline std::string truncateWithEllipsis(std::string_view text, std::size_t maxSi
     if (cpCount <= maxSize) {
         return std::string{text};
     }
-    // Keep the first (maxSize - 1) codepoints, then append U+2026 HORIZONTAL ELLIPSIS '…'
     const char* iter = text.data();
     const char* end = text.data() + text.size();
-    for (std::size_t i = 0; i < maxSize - 1 && iter < end; ++i) {
-        utf8::fetchCodepoint(iter, end);
+    std::string result;
+    if (where == Ellipsis::AT_START) {
+        for (std::size_t i = 0; i < cpCount - (maxSize - 1) && iter < end; ++i) {
+            utf8::fetchCodepoint(iter, end);
+        }
+        append(result, 0x2026);
+        result.append(iter, end);
     }
-    std::string result(text.data(), iter);
-    append(result, 0x2026);
+    else {
+        for (std::size_t i = 0; i < maxSize - 1 && iter < end; ++i) {
+            utf8::fetchCodepoint(iter, end);
+        }
+        result.append(text.data(), iter);
+        append(result, 0x2026);
+    }
     return result;
 }
 
-}  // namespace utf8
-} // namespace ghc
+}
+}

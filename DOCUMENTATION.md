@@ -759,7 +759,9 @@ std::vector<std::string> lines = ghc::utf8::wordWrap(text, 80);
 ### Truncation with ellipsis
 
 ```cpp
-// Keeps the first (maxSize-1) codepoints and appends U+2026 '…'.
+// Shortens text to at most maxSize codepoints, including the U+2026 '…'.
 // Returns the string unchanged if it already fits within maxSize codepoints.
-std::string short = ghc::utf8::truncateWithEllipsis(text, 40);
+// The side is not defaulted, as the right one depends on the text.
+std::string title = ghc::utf8::truncateWithEllipsis(text, 40, ghc::utf8::Ellipsis::AT_END);   // "A long title…"
+std::string path = ghc::utf8::truncateWithEllipsis(file, 40, ghc::utf8::Ellipsis::AT_START);  // "…/roms/game.ch8"
 ```
